@@ -1,0 +1,47 @@
+# VNY Airwatch
+
+A Van Nuys Airport traffic-monitoring board designed for a landscape iPad or desktop. The static site combines ADS-B position reports, short position history, an interactive map, a local aircraft registry snapshot interface, recent movement logging, and opt-in synthesized alerts.
+
+## Architecture
+
+- **Static frontend:** HTML, CSS and JavaScript hosted on GitHub Pages. No server, API key, or visitor-side registry download is required.
+- **Live positions:** [ADSB.lol](https://adsb.lol/) `/v2/lat/34.2098/lon/-118.4897/dist/250` endpoint, polled every 20 seconds. This is a geographically scoped position feed, not an airport arrival/departure feed and does not provide confirmed destinations. Its 250 NM coverage offers context beyond a tight airport radius; the interface only calls traffic inbound or outbound when movement across successive positions supports the classification. Other traffic is marked nearby/unconfirmed.
+- **Map:** [Leaflet](https://leafletjs.com/) and OpenStreetMap tiles. Leaflet is loaded from unpkg; map tiles are served by OpenStreetMap.
+- **Movement log and preferences:** local browser storage, capped to 100 events and a 24-hour retention window. They are per-device and are not synchronized.
+- **Aircraft registry:** `data/registry.json` defines the static snapshot format. It currently contains no FAA records. No owner name/address is inferred or displayed; registry owner, operator and beneficial owner are distinct concepts, and no occupant inference is made.
+
+## Run locally
+
+Serve this directory over HTTP (the browser blocks local JSON fetches from `file://`):
+
+```sh
+python3 -m http.server 8000
+```
+
+Open <http://localhost:8000>. Leaflet, the ADS-B feed and map tiles require network access. The live feed may be unavailable due to source outages, browser/network policy, or CORS; the dashboard reports the failure and retries automatically. Aircraft history and classification start fresh after a page reload.
+
+## Data sources and limitations
+
+ADSB.lol supplies current positions and aircraft identifiers where broadcast. It is not authoritative for an airport destination. This implementation deliberately avoids inferring an airport association from a callsign or proximity alone. Arrival/departure determinations are conservative estimates from several observed positions and airport proximity; they are not flight-plan confirmations. Feed coverage, refresh cadence and availability depend on ADSB.lol.
+
+The FAA Releasable Aircraft Database is the intended primary registration source. The build environment used for this initial project could not resolve external hosts, so the FAA release format, download endpoint, redistribution terms and a reliable update process could not be verified. Consequently, this version does **not** download or publish FAA registry records and does not claim that registry enrichment is active. The empty `data/registry.json` keeps the UI honest. Do not populate it with private residential addresses or unsupported beneficial-owner claims. Before adding an importer, verify the current FAA file schema, terms, date/version, and licensing; then generate a minimal static snapshot in a scheduled server-side workflow rather than making visitors download FAA source files.
+
+The static registry interface accepts a `records` array with `registration`, `hex`, `manufacturer`, `model`, `category`, `year`, `serial`, and optional `owner` fields. An owner name is shown only when its record also includes `source`, an HTTPS `sourceUrl`, `verifiedAt`, `confidence`, and `limitations`. Owner addresses are intentionally not part of this public-site format.
+
+ADSBDB and ADS-B Exchange are not used as automated enrichment providers in this version. Their production terms, access conditions and redistribution permissions have not been independently verified here. Public-record links are provided for manual follow-up.
+
+## Deploy
+
+1. Push the project to a GitHub repository with the default branch named `main`.
+2. In **Settings → Pages**, select **GitHub Actions** as the build and deployment source if it is not selected automatically.
+3. The workflow at `.github/workflows/pages.yml` publishes the repository on every push to `main` and supports manual dispatch.
+4. The resulting URL is `https://<owner>.github.io/<repository>/`.
+
+No secrets are required. The site is a static deployment; GitHub Pages cannot run a persistent API, SQLite database, scheduled backend or private-key service. Registry refresh automation and server-side persistence require a separately reviewed GitHub Actions data-generation workflow or another backend. Do not place API credentials in this frontend.
+
+## Operation
+
+- Sound starts **off**. Enable it from the board after a user gesture; preview and inbound/outbound tones use the Web Audio API. The new-traffic alert is optional, cooldowns are per aircraft, and the volume setting is stored locally.
+- Reduced-motion preferences disable the character-flap animation.
+- The default map shows Van Nuys and surrounding airspace; use the map controls to zoom or **Center on VNY**.
+- Registration/ICAO lookup links open public records in a new tab.

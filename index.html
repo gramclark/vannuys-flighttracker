@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#111312">
+    <meta name="description" content="A live Van Nuys Airport traffic monitor for arrivals, departures and nearby aircraft.">
+    <link rel="icon" href="data:,">
+    <title>VNY Airwatch — Van Nuys Airport</title>
+    <link rel="preconnect" href="https://unpkg.com">
+    <link rel="preconnect" href="https://api.adsb.lol">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <main class="terminal">
+      <header class="masthead">
+        <div class="brand-lockup">
+          <div class="airport-code"><span>V</span><span>N</span><span>Y</span></div>
+          <div>
+            <p class="eyebrow">Van Nuys Airport · KVNY · 34°12′35″N 118°29′23″W</p>
+            <h1>AIRWATCH <span class="edition">TRAFFIC MONITOR</span></h1>
+          </div>
+        </div>
+        <div class="station-controls">
+          <div class="feed-state"><span class="live-dot" id="live-dot"></span><span id="feed-status">CONNECTING TO FEED</span></div>
+          <div class="updated">LAST UPDATE <time id="last-update">—</time></div>
+          <div class="audio-controls">
+            <button type="button" class="switch" id="sound-toggle" aria-pressed="false"><span class="switch-light"></span><span id="sound-label">SOUND OFF</span></button>
+            <label class="volume-control" for="volume">VOL <input id="volume" type="range" min="0" max="100" value="35" aria-label="Alert volume"></label>
+            <label class="new-aircraft-control"><input id="new-aircraft-alert" type="checkbox"> NEW TRAFFIC</label>
+            <label class="cooldown-control" for="cooldown">WAIT
+              <select id="cooldown" aria-label="Alert cooldown">
+                <option value="60000">1 MIN</option><option value="120000">2 MIN</option>
+                <option value="300000">5 MIN</option><option value="600000">10 MIN</option>
+              </select>
+            </label>
+            <button type="button" class="small-button" id="preview-sound">TEST</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="ticker" aria-label="Airport status">
+        <span class="ticker-label">VNY / AIRSPACE</span>
+        <span class="ticker-copy" id="status-ticker">TRACKING TRAFFIC WITHIN 250 NM · CLASSIFICATIONS ARE ESTIMATES, NOT FILED DESTINATIONS</span>
+        <span class="utc-clock" id="utc-clock">UTC --:--:--</span>
+      </section>
+
+      <section class="board-grid" aria-label="Live arrivals and departures">
+        <section class="board-section arrivals">
+          <div class="section-heading"><h2>ARRIVALS</h2><span class="direction-tag">INBOUND</span><span class="count-flap" id="arrival-count">00</span></div>
+          <div class="board-columns"><span>REGISTRATION / TYPE</span><span>CALLSIGN</span><span>ALT / SPD</span><span>STATUS</span></div>
+          <div class="traffic-rows" id="arrivals-list" aria-live="polite"></div>
+          <p class="empty-state" id="arrivals-empty">SCANNING APPROACHES...</p>
+        </section>
+        <section class="board-section departures">
+          <div class="section-heading"><h2>DEPARTURES</h2><span class="direction-tag">OUTBOUND</span><span class="count-flap" id="departure-count">00</span></div>
+          <div class="board-columns"><span>REGISTRATION / TYPE</span><span>CALLSIGN</span><span>ALT / SPD</span><span>STATUS</span></div>
+          <div class="traffic-rows" id="departures-list" aria-live="polite"></div>
+          <p class="empty-state" id="departures-empty">NO CONFIRMED DEPARTURES IN VIEW</p>
+        </section>
+      </section>
+
+      <section class="workspace-grid">
+        <section class="map-panel" aria-label="Live aircraft map">
+          <div class="panel-heading"><h2>VNY AIRSPACE</h2><span class="map-key"><i class="key-arrival"></i> INBOUND <i class="key-departure"></i> OUTBOUND <i class="key-nearby"></i> NEARBY</span></div>
+          <div id="map" role="application" aria-label="Map of aircraft around Van Nuys Airport"></div>
+          <div class="map-foot"><span>ADS-B POSITIONS · 250 NM COVERAGE</span><button class="text-button" id="recenter-map" type="button">CENTER ON VNY</button></div>
+        </section>
+
+        <aside class="detail-panel" aria-label="Selected aircraft details">
+          <div class="panel-heading"><h2>FLIGHT STRIP</h2><span class="strip-number" id="detail-status">NO SELECTION</span></div>
+          <div class="selected-identity" id="selected-identity">
+            <span class="registration-large">— — —</span>
+            <span class="aircraft-subtitle">SELECT AN AIRCRAFT ON THE BOARD OR MAP</span>
+          </div>
+          <dl class="spec-grid" id="aircraft-details">
+            <div><dt>ICAO HEX</dt><dd>—</dd></div><div><dt>CALLSIGN</dt><dd>—</dd></div>
+            <div><dt>ALTITUDE</dt><dd>—</dd></div><div><dt>GROUND SPEED</dt><dd>—</dd></div>
+            <div><dt>HEADING</dt><dd>—</dd></div><div><dt>VERTICAL RATE</dt><dd>—</dd></div>
+            <div><dt>SQUAWK</dt><dd>—</dd></div><div><dt>POSITION AGE</dt><dd>—</dd></div>
+            <div class="wide"><dt>POSITION</dt><dd>—</dd></div>
+            <div class="wide"><dt>VNY RELATION</dt><dd>—</dd></div>
+            <div class="wide"><dt>REGISTERED OWNER</dt><dd>NOT IN LOCAL REGISTRY</dd></div>
+          </dl>
+          <div class="source-links" id="source-links"><span>PUBLIC RECORDS</span></div>
+          <p class="disclaimer">Position-based classification is an estimate. Nearby traffic is not assumed to be using VNY. Registered owner is not necessarily the operator or occupant.</p>
+        </aside>
+      </section>
+
+      <section class="bottom-grid">
+        <section class="history-panel">
+          <div class="panel-heading"><h2>RECENT MOVEMENTS</h2><span class="history-retention">LOCAL LOG · 24 HR</span></div>
+          <div class="history-columns"><span>TIME UTC</span><span>AIRCRAFT</span><span>CALLSIGN / TYPE</span><span>MOVEMENT</span><span>ALT / SPD</span></div>
+          <div class="history-list" id="history-list"></div>
+          <p class="empty-state" id="history-empty">MOVEMENT EVENTS APPEAR AFTER SUFFICIENT POSITION HISTORY</p>
+        </section>
+        <section class="database-panel">
+          <div class="panel-heading"><h2>AIRCRAFT DIRECTORY</h2><span id="registry-state">LOCAL REGISTRY · 0 RECORDS</span></div>
+          <label class="search-wrap"><span class="sr-only">Search aircraft registration database</span><input id="aircraft-search" type="search" placeholder="SEARCH REG, ICAO HEX, MAKE, MODEL OR OWNER" autocomplete="off"></label>
+          <div class="filter-row" role="group" aria-label="Aircraft category filter">
+            <button class="filter-button active" data-category="all" type="button">ALL</button>
+            <button class="filter-button" data-category="jet" type="button">JET</button>
+            <button class="filter-button" data-category="turboprop" type="button">TURBOPROP</button>
+            <button class="filter-button" data-category="piston" type="button">PISTON</button>
+            <button class="filter-button" data-category="helicopter" type="button">HELICOPTER</button>
+          </div>
+          <div class="directory-results" id="directory-results"><p class="directory-note">FAA registry snapshot is not yet installed. Live aircraft identification remains available from ADS-B data.</p></div>
+        </section>
+      </section>
+
+      <footer class="terminal-footer">
+        <span>DATA: ADSB.LOL · OPENSTREETMAP</span>
+        <span>INBOUND / OUTBOUND ARE INFERRED FROM POSITION HISTORY</span>
+        <span>VNY AIRWATCH <b>·</b> PUBLIC DATA ONLY</span>
+      </footer>
+    </main>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+    <script src="app.js" defer></script>
+  </body>
+</html>
