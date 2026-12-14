@@ -2,8 +2,11 @@
   "use strict";
 
   const AIRPORT = { lat: 34.2098, lon: -118.4897 };
-  const FEED_URL = "https://api.adsb.lol/v2/lat/34.2098/lon/-118.4897/dist/250";
+  const DIRECT_FEED_URL = "https://api.adsb.lol/v2/lat/34.2098/lon/-118.4897/dist/250";
+  // Optional HTTPS URL for a first-party proxy that returns the same ADSB.lol JSON response.
+  const PROXY_FEED_URL = "";
   const REFRESH_MS = 20_000;
+  const MAX_RETRY_MS = 300_000;
   const STALE_MS = 90_000;
   const HISTORY_KEY = "vny-airwatch-history-v1";
   const PREFS_KEY = "vny-airwatch-audio-v1";
@@ -19,6 +22,8 @@
   let activeCategory = "all";
   let map;
   let lastSuccessfulFetch = 0;
+  let consecutiveFailures = 0;
+  let refreshTimer = null;
   let audioContext;
   let fallbackScale = 4.5;
   let prefs = { enabled: false, volume: 0.35, newAircraft: false, cooldownMs: 120_000 };
@@ -380,7 +385,9 @@
       if (!response.ok) throw new Error(`Registry request failed: ${response.status}`);
       const data = await response.json();
       registry = Array.isArray(data.records) ? data.records : [];
-      $("#registry-state").textContent = `LOCAL REGISTRY · ${registry.length.toLocaleString()} RECORDS`;
+      $("#registry-state").textContent = registry.length ?
+        `LOCAL REGISTRY · ${registry.length.toLocaleString()} RECORDS` :
+        "REGISTRY EMPTY · LIVE FEED IS SEPARATE";
       renderDirectory();
     } catch (error) {
       $("#registry-state").textContent = "FAA REGISTRY SNAPSHOT UNAVAILABLE";
@@ -400,23 +407,133 @@
     $("#directory-results").innerHTML = records.length ? records.map((record) => `
       <div class="directory-entry" tabindex="0" data-hex="${esc(record.hex || "")}">
       <strong>${esc(record.registration || "—")}</strong><span>${esc(`${record.manufacturer || ""} ${record.model || ""}`.trim() || "TYPE UNKNOWN")}</span><span>${esc(verifiedOwner(record) ? record.owner : "OWNER UNVERIFIED / NOT LISTED")}</span>
-      </div>`).join("") : `<p class="directory-note">${registry.length ? "NO MATCHING AIRCRAFT" : "FAA REGISTRY SNAPSHOT IS NOT INSTALLED. LIVE IDENTIFICATION REMAINS AVAILABLE."}</p>`;
+      </div>`).join("") : `<p class="directory-note">${registry.length ? "NO MATCHING AIRCRAFT" : "FAA SNAPSHOT EMPTY · THIS ONLY LIMITS REGISTRATION ENRICHMENT, NOT LIVE POSITION FETCHING."}</p>`;
     $("#directory-results").querySelectorAll(".directory-entry").forEach((entry) => entry.addEventListener("click", () => {
       if (tracked.has(entry.dataset.hex)) selectAircraft(entry.dataset.hex);
     }));
   }
 
-  async function refresh() {
-    const status = $("#feed-status");
+  function retryAfterMs(value) {
+    if (!value) return null;
+    const seconds = Number(value);
+    if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+    const date = Date.parse(value);
+    return Number.isFinite(date) ? Math.max(0, date - Date.now()) : null;
+  }
+
+  async function fetchAircraft(endpoint) {
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     const timeout = controller ? setTimeout(() => controller.abort(), 12_000) : null;
     try {
-      const response = await fetch(FEED_URL, { cache: "no-store", signal: controller?.signal });
-      if (!response.ok) throw new Error(`Feed returned ${response.status}`);
+      const response = await fetch(endpoint, { cache: "no-store", signal: controller?.signal });
+      if (!response.ok) {
+        const error = new Error(`Feed returned HTTP ${response.status}`);
+        error.status = response.status;
+        error.retryAfterMs = retryAfterMs(response.headers.get("Retry-After"));
+        throw error;
+      }
       const payload = await response.json();
-      const list = Array.isArray(payload.ac) ? payload.ac : Array.isArray(payload.aircraft) ? payload.aircraft : null;
-      if (!list) throw new Error("Feed response did not contain an aircraft list");
+      const list = Array.isArray(payload.ac) ? payload.ac :
+        Array.isArray(payload.aircraft) ? payload.aircraft : null;
+      if (!list) {
+        const error = new Error("Feed response did not contain an ac or aircraft array");
+        error.code = "INVALID_RESPONSE";
+        throw error;
+      }
+      return list;
+    } catch (cause) {
+      if (cause instanceof SyntaxError) {
+        const error = new Error("Feed returned invalid JSON");
+        error.code = "INVALID_JSON";
+        error.cause = cause;
+        throw error;
+      }
+      throw cause;
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  }
+
+  async function fetchAircraftWithFallback() {
+    const errors = [];
+    const endpoints = [];
+    if (PROXY_FEED_URL) {
+      try {
+        const proxy = new URL(PROXY_FEED_URL);
+        if (proxy.protocol !== "https:") throw new Error("PROXY_FEED_URL must use HTTPS");
+        endpoints.push(proxy.href);
+      } catch (cause) {
+        const error = new Error("PROXY_FEED_URL must be an absolute HTTPS URL");
+        error.code = "INVALID_PROXY_URL";
+        error.cause = cause;
+        errors.push({ endpoint: PROXY_FEED_URL, error });
+        console.warn(error.message, cause);
+      }
+    }
+    endpoints.push(DIRECT_FEED_URL);
+    for (const endpoint of endpoints) {
+      try {
+        return await fetchAircraft(endpoint);
+      } catch (error) {
+        error.endpoint = endpoint;
+        errors.push({ endpoint, error });
+      }
+    }
+    const preferred = errors.find(({ error }) => error.status === 429) ||
+      errors.find(({ error }) => error.status >= 500) || errors[errors.length - 1];
+    const last = preferred?.error || new Error("No ADS-B feed endpoint configured");
+    last.attempts = errors.map(({ endpoint, error }) => {
+      try {
+        return `${new URL(endpoint).host}: ${error.message}`;
+      } catch {
+        return `proxy configuration: ${error.message}`;
+      }
+    });
+    throw last;
+  }
+
+  function describeFeedFailure(error) {
+    if (error.name === "AbortError") return "FEED REQUEST TIMED OUT";
+    let source = "FEED";
+    try {
+      if (error.endpoint) source = new URL(error.endpoint).hostname.toUpperCase();
+    } catch {}
+    if (error.status === 429) return `${source} RATE LIMITED · HTTP 429`;
+    if (error.status >= 500) return `${source} SERVER ERROR · HTTP ${error.status}`;
+    if (error.status) return `${source} HTTP ${error.status}`;
+    if (["INVALID_RESPONSE", "INVALID_JSON"].includes(error.code)) return "UNEXPECTED FEED RESPONSE";
+    if (error.code === "INVALID_PROXY_URL") return error.message;
+    if (error instanceof TypeError) return "FETCH FAILED · CHECK CORS / DNS / TLS / CONTENT BLOCKERS";
+    return "FEED RESPONSE ERROR";
+  }
+
+  function nextRetryDelay(error) {
+    consecutiveFailures += 1;
+    const exponent = Math.min(consecutiveFailures - 1, 4);
+    const backoff = Math.min(MAX_RETRY_MS, REFRESH_MS * (2 ** exponent));
+    const base = Number.isFinite(error.retryAfterMs) ? Math.max(REFRESH_MS, error.retryAfterMs) : backoff;
+    const factor = Number.isFinite(error.retryAfterMs) ? 1 + Math.random() * 0.2 : 0.8 + Math.random() * 0.4;
+    return Math.round(base * factor);
+  }
+
+  function scheduleRefresh(delay, jitter = true) {
+    if (refreshTimer) clearTimeout(refreshTimer);
+    const scheduledDelay = jitter ? Math.round(delay * (0.9 + Math.random() * 0.2)) : delay;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      refresh();
+    }, scheduledDelay);
+    return scheduledDelay;
+  }
+
+  async function refresh() {
+    const status = $("#feed-status");
+    let nextDelay = REFRESH_MS;
+    let jitterScheduled = true;
+    try {
+      const list = await fetchAircraftWithFallback();
       const items = classifyTraffic(list, Date.now());
+      consecutiveFailures = 0;
       lastSuccessfulFetch = Date.now();
       renderBoard(items);
       updateMap(items);
@@ -427,14 +544,19 @@
       $("#status-ticker").textContent = "250 NM POSITION COVERAGE · AIRPORT RELATION INFERRED ONLY WHEN MOVEMENT SUPPORTS IT · NEARBY TRAFFIC REMAINS UNCONFIRMED";
     } catch (error) {
       $("#live-dot").className = "live-dot error";
-      const reason = error.name === "AbortError" ? "REQUEST TIMED OUT" : error instanceof TypeError ? "NETWORK / CORS ERROR" : "SOURCE ERROR";
-      status.textContent = lastSuccessfulFetch ? "FEED DELAYED" : reason;
-      $("#status-ticker").textContent = lastSuccessfulFetch ?
-        `${reason} · SHOWING LAST SUCCESSFUL POSITIONS · RETRYING` :
-        `${reason} · ADSB.LOL POSITIONS UNAVAILABLE · RETRYING AUTOMATICALLY`;
+      const reason = describeFeedFailure(error);
+      nextDelay = nextRetryDelay(error);
+      jitterScheduled = false;
+      const ageSeconds = lastSuccessfulFetch ? Math.floor((Date.now() - lastSuccessfulFetch) / 1000) : null;
+      status.textContent = lastSuccessfulFetch && ageSeconds > STALE_MS / 1000 ? "FEED STALE" :
+        lastSuccessfulFetch ? "FEED DELAYED" : reason;
+      const attempts = error.attempts?.length > 1 ? ` · ATTEMPTS: ${error.attempts.join(" | ")}` : "";
+      const lastData = ageSeconds === null ? "" : ` · LAST DATA ${ageSeconds}s OLD`;
+      const retryHeader = Number.isFinite(error.retryAfterMs) ? " · RETRY-AFTER HONORED" : "";
+      $("#status-ticker").textContent = `${reason}${attempts}${lastData}${retryHeader} · RETRY IN ${Math.round(nextDelay / 1000)}s`;
       console.warn("ADS-B refresh failed", error);
     } finally {
-      if (timeout) clearTimeout(timeout);
+      scheduleRefresh(nextDelay, jitterScheduled);
     }
   }
 
@@ -512,7 +634,6 @@
     updateClock();
     setInterval(updateClock, 1000);
     refresh();
-    setInterval(refresh, REFRESH_MS);
   }
 
   if (window.L) start();

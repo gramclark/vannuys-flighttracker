@@ -9,6 +9,7 @@ A Van Nuys Airport traffic-monitoring board designed for a landscape iPad or des
 - **Map:** [Leaflet](https://leafletjs.com/) and OpenStreetMap tiles when the CDN is reachable, with an interactive built-in schematic map fallback so aircraft remain selectable if the map library cannot load.
 - **Movement log and preferences:** local browser storage, capped to 100 events and a 24-hour retention window. They are per-device and are not synchronized.
 - **Aircraft registry:** `data/registry.json` defines the static snapshot format. It currently contains no FAA records. No owner name/address is inferred or displayed; registry owner, operator and beneficial owner are distinct concepts, and no occupant inference is made.
+- **Optional proxy:** `PROXY_FEED_URL` in `app.js` can point to a first-party HTTPS endpoint that returns the same ADSB.lol JSON response; it is blank by default and the client tries it before the direct feed. No proxy is included or deployed because ADSB.lol access terms and browser reachability could not be verified from this environment.
 
 ## Run locally
 
@@ -18,15 +19,31 @@ Serve this directory over HTTP (the browser blocks local JSON fetches from `file
 python3 -m http.server 8000
 ```
 
-Open <http://localhost:8000>. The live feed and map tiles require network access. The live feed may be unavailable due to source outages, browser/network policy, or CORS; the dashboard reports the failure reason and retries automatically. The request timeout uses `AbortController` for compatibility with iPad Safari versions that do not support `AbortSignal.timeout()`. Aircraft history and classification start fresh after a page reload.
+Open <http://localhost:8000>. The live feed and map tiles require network access. The live feed may be unavailable due to source outages, browser/network policy, or CORS; the dashboard reports the failure reason and retries with exponential backoff and jitter. A successful response resets the polling interval. The request timeout uses `AbortController` for compatibility with iPad Safari versions that do not support `AbortSignal.timeout()`. Aircraft history and classification start fresh after a page reload.
 
 ## Data sources and limitations
 
 ADSB.lol supplies current positions and aircraft identifiers where broadcast. It is not authoritative for an airport destination. This implementation deliberately avoids inferring an airport association from a callsign or proximity alone. Arrival/departure determinations are conservative estimates from several observed positions and airport proximity; they are not flight-plan confirmations. Feed coverage, refresh cadence and availability depend on ADSB.lol.
 
+The client uses a plain GET to `/v2/lat/34.2098/lon/-118.4897/dist/250` with no custom request headers, so it should not require a CORS preflight. GitHub Pages does not proxy browser requests: the browser still requires ADSB.lol to return an `Access-Control-Allow-Origin` header for the site origin. A Fetch `TypeError` alone cannot distinguish a CORS rejection from DNS, TLS, offline, or extension/content-filter blocking. If a response is readable, the UI reports HTTP failures separately (including 429 and 5xx); 429 retries honor `Retry-After` when exposed by CORS.
+
+The endpoint path above is the project's existing lat/lon/dist route. The network in this development environment cannot resolve `api.adsb.lol`, so the live response, current CORS headers, and route documentation could not be independently verified here. The app accepts both the v2 `ac` response array and the older `aircraft` array.
+
+### Browser DevTools check
+
+1. Open the dashboard in Chrome, open **DevTools → Network**, enable **Preserve log**, and filter for `adsb.lol`; reload the page.
+2. Inspect the GET request URL and status. If it shows **(blocked:cors)** or no status, check the Console for the browser's CORS message; if it shows `ERR_NAME_NOT_RESOLVED`, `ERR_CERT_*`, or `ERR_BLOCKED_BY_CLIENT`, investigate DNS/TLS or an extension/filter.
+3. If an OPTIONS request appears, inspect its `Origin`, `Access-Control-Request-Method`, and `Access-Control-Request-Headers`, then verify the response has matching `Access-Control-Allow-Origin`, allowed method/header values, and a successful status. The app sends no custom headers, so an OPTIONS preflight is unexpected.
+4. For a readable GET response, check the HTTP status, `Access-Control-Allow-Origin`, and JSON body. The aircraft array should be under `ac` (the client also accepts `aircraft`). A 429 may include `Retry-After`; 5xx indicates an upstream service error.
+5. Retry in a private window with extensions disabled. A successful `curl` request alone does not prove browser CORS works. For iPad Safari, use Safari's Web Inspector connected to the iPad.
+
+### Optional same-source proxy
+
+GitHub Pages cannot host a backend. If DevTools confirms that the browser's direct GET is blocked by CORS, a separately hosted first-party HTTPS endpoint could relay the same ADSB.lol response; set `PROXY_FEED_URL` only after verifying ADSB.lol's current terms and the proxy's access controls, caching and rate limits. No proxy service or deployment is included: the environment could not verify the live CORS behavior or ADSB.lol terms, so adding a specific proxy would be premature. The client can try a configured proxy first and then fall back to the direct source.
+
 The FAA Releasable Aircraft Database is the intended primary registration source. The build environment used for this initial project could not resolve external hosts, so the FAA release format, download endpoint, redistribution terms and a reliable update process could not be verified. Consequently, this version does **not** download or publish FAA registry records and does not claim that registry enrichment is active. The empty `data/registry.json` keeps the UI honest. Do not populate it with private residential addresses or unsupported beneficial-owner claims. Before adding an importer, verify the current FAA file schema, terms, date/version, and licensing; then generate a minimal static snapshot in a scheduled server-side workflow rather than making visitors download FAA source files.
 
-The static registry interface accepts a `records` array with `registration`, `hex`, `manufacturer`, `model`, `category`, `year`, `serial`, and optional `owner` fields. An owner name is shown only when its record also includes `source`, an HTTPS `sourceUrl`, `verifiedAt`, `confidence`, and `limitations`. Owner addresses are intentionally not part of this public-site format.
+The static registry interface reads `data/registry.json` separately from the live feed. To populate it, replace the empty `records` array with vetted FAA-derived JSON records containing `registration`, `hex`, `manufacturer`, `model`, `category`, `year`, and `serial`. An owner name is shown only when its record also includes `source`, an HTTPS `sourceUrl`, `verifiedAt`, `confidence`, and `limitations`. Owner addresses are intentionally not part of this public-site format. A CSV must be converted to this JSON structure; no registry importer is currently configured. An empty/missing registry only limits registration enrichment and does not prevent live position polling.
 
 ADSBDB and ADS-B Exchange are not used as automated enrichment providers in this version. Their production terms, access conditions and redistribution permissions have not been independently verified here. Public-record links are provided for manual follow-up.
 
