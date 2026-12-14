@@ -2,12 +2,12 @@
   "use strict";
 
   const AIRPORT = { lat: 34.2098, lon: -118.4897 };
-  const DIRECT_FEED_URL = "https://api.adsb.lol/v2/lat/34.2098/lon/-118.4897/dist/250";
+  const DIRECT_FEED_URL = "https://api.adsb.lol/v2/point/34.2098/-118.4897/250";
   // Optional HTTPS URL for a first-party proxy that returns the same ADSB.lol JSON response.
   const PROXY_FEED_URL = "";
-  const REFRESH_MS = 20_000;
-  const MAX_RETRY_MS = 300_000;
-  const STALE_MS = 90_000;
+  const REFRESH_MS = 10 * 60_000;
+  const MAX_RETRY_MS = 60 * 60_000;
+  const STALE_MS = REFRESH_MS * 3;
   const HISTORY_KEY = "vny-airwatch-history-v1";
   const PREFS_KEY = "vny-airwatch-audio-v1";
   const nm = 3440.065;
