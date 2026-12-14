@@ -1,4 +1,4 @@
-# VNY Airwatch
+# VNY Airwatch — Van Nuys Flighttracker
 
 A Van Nuys Airport traffic-monitoring board designed for a landscape iPad or desktop. The static site combines ADS-B position reports, short position history, an interactive map, a local aircraft registry snapshot interface, recent movement logging, and opt-in synthesized alerts.
 
