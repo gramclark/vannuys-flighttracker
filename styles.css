@@ -55,6 +55,7 @@ h1 { margin: 0; font-size: 23px; letter-spacing: .12em; font-weight: 600; }
 .board-section, .map-panel, .detail-panel, .history-panel, .database-panel { min-width: 0; border: 1px solid var(--line); background: var(--panel); }
 .board-section { min-height: 213px; }
 .nearby-section { grid-column: 1 / -1; min-height: 0; }
+.nearby-section .board-columns { display: none; }
 .nearby-section .traffic-rows { max-height: 78px; min-height: 0; overflow-y: auto; }
 .section-heading, .panel-heading { display: flex; min-height: 38px; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); padding: 0 11px; }
 h2 { margin: 0; font-size: 12px; letter-spacing: .15em; font-weight: 600; }
@@ -165,7 +166,7 @@ h2 { margin: 0; font-size: 12px; letter-spacing: .15em; font-weight: 600; }
 }
 @media (min-width: 681px) and (max-width: 1180px) {
   .terminal { padding: 8px; }
-  .board-section { min-height: 200px; }
+  .board-section:not(.nearby-section) { min-height: 200px; }
   .empty-state { padding-top: 13px; padding-bottom: 13px; }
   #map { height: 285px; }
   .spec-grid div { min-height: 31px; padding: 4px 8px; }
@@ -182,7 +183,7 @@ h2 { margin: 0; font-size: 12px; letter-spacing: .15em; font-weight: 600; }
   .ticker { gap: 7px; font-size: 8px; }
   .ticker-copy { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .board-grid, .workspace-grid, .bottom-grid { grid-template-columns: 1fr; }
-  .board-section { min-height: 178px; }
+  .board-section:not(.nearby-section) { min-height: 178px; }
   .traffic-rows { min-height: 82px; }
   .workspace-grid { gap: 9px; }
   #map { height: 320px; }
