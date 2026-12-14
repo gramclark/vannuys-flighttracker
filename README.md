@@ -6,7 +6,7 @@ A Van Nuys Airport traffic-monitoring board designed for a landscape iPad or des
 
 - **Static frontend:** HTML, CSS and JavaScript hosted on GitHub Pages. No server, API key, or visitor-side registry download is required.
 - **Live positions:** [ADSB.lol](https://adsb.lol/) `/v2/lat/34.2098/lon/-118.4897/dist/250` endpoint, polled every 20 seconds. This is a geographically scoped position feed, not an airport arrival/departure feed and does not provide confirmed destinations. Its 250 NM coverage offers context beyond a tight airport radius; the interface only calls traffic inbound or outbound when movement across successive positions supports the classification. Other traffic is marked nearby/unconfirmed.
-- **Map:** [Leaflet](https://leafletjs.com/) and OpenStreetMap tiles. Leaflet is loaded from unpkg; map tiles are served by OpenStreetMap.
+- **Map:** [Leaflet](https://leafletjs.com/) and OpenStreetMap tiles when the CDN is reachable, with an interactive built-in schematic map fallback so aircraft remain selectable if the map library cannot load.
 - **Movement log and preferences:** local browser storage, capped to 100 events and a 24-hour retention window. They are per-device and are not synchronized.
 - **Aircraft registry:** `data/registry.json` defines the static snapshot format. It currently contains no FAA records. No owner name/address is inferred or displayed; registry owner, operator and beneficial owner are distinct concepts, and no occupant inference is made.
 
@@ -18,7 +18,7 @@ Serve this directory over HTTP (the browser blocks local JSON fetches from `file
 python3 -m http.server 8000
 ```
 
-Open <http://localhost:8000>. Leaflet, the ADS-B feed and map tiles require network access. The live feed may be unavailable due to source outages, browser/network policy, or CORS; the dashboard reports the failure and retries automatically. Aircraft history and classification start fresh after a page reload.
+Open <http://localhost:8000>. The live feed and map tiles require network access. The live feed may be unavailable due to source outages, browser/network policy, or CORS; the dashboard reports the failure reason and retries automatically. The request timeout uses `AbortController` for compatibility with iPad Safari versions that do not support `AbortSignal.timeout()`. Aircraft history and classification start fresh after a page reload.
 
 ## Data sources and limitations
 

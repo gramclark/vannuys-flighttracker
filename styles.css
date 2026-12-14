@@ -82,7 +82,23 @@ h2 { margin: 0; font-size: 12px; letter-spacing: .15em; font-weight: 600; }
 .map-key i { width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; display: inline-block; }
 .key-arrival { background: var(--green); }.key-departure { background: var(--red); }.key-nearby { background: var(--amber); }
 #map { width: 100%; height: 355px; background: #171d1c; }
-#map.map-unavailable { display: grid; place-items: center; padding: 20px; color: var(--muted); font-size: 10px; text-align: center; letter-spacing: .08em; }
+#map.map-fallback { position: relative; overflow: hidden; background: #171d1c; }
+#fallback-map-svg { display: block; width: 100%; height: 100%; }
+.fallback-map-controls { position: absolute; z-index: 2; top: 9px; right: 9px; display: grid; gap: 4px; }
+.fallback-map-controls button { width: 36px; height: 36px; border: 1px solid #6b7064; background: #171a18; color: var(--ivory); font-size: 19px; cursor: pointer; }
+.fallback-grid path { fill: none; stroke: #303833; stroke-width: 1; }
+.fallback-rings circle { fill: none; stroke: #465048; stroke-width: 1; stroke-dasharray: 4 5; }
+.fallback-runway { stroke: #c1b999; stroke-width: 8; stroke-linecap: square; }
+.fallback-runway-label, .fallback-airport-label, .fallback-aircraft text, .fallback-scale, .fallback-empty { fill: var(--muted); font: 11px var(--mono); }
+.fallback-runway-label { fill: var(--amber); }
+.fallback-airport { fill: var(--amber); stroke: #111312; stroke-width: 2; }
+.fallback-airport-label { fill: var(--ivory); font-size: 12px; }
+.fallback-aircraft { cursor: pointer; }
+.fallback-aircraft:focus path { stroke: var(--ivory); stroke-width: 2; }
+.fallback-aircraft text { fill: var(--ivory); font-size: 10px; paint-order: stroke; stroke: #111312; stroke-width: 3px; stroke-linejoin: round; }
+.fallback-trail { fill: none; stroke-width: 1.5; stroke-dasharray: 3 3; opacity: .7; }
+.fallback-empty { fill: var(--amber); text-anchor: middle; letter-spacing: 1px; }
+.fallback-scale { fill: #858579; font-size: 9px; }
 .map-foot { min-height: 28px; display: flex; justify-content: space-between; align-items: center; padding: 0 10px; color: var(--muted); font-size: 8px; letter-spacing: .06em; }
 .text-button { min-height: 24px; padding: 0 8px; color: var(--amber); font-size: 8px; }
 .detail-panel { display: flex; flex-direction: column; }

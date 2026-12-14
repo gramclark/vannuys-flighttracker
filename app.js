@@ -20,6 +20,7 @@
   let map;
   let lastSuccessfulFetch = 0;
   let audioContext;
+  let fallbackScale = 4.5;
   let prefs = { enabled: false, volume: 0.35, newAircraft: false, cooldownMs: 120_000 };
 
   const $ = (selector) => document.querySelector(selector);
@@ -223,16 +224,76 @@
   }
 
   function setupMap() {
+    $("#recenter-map").addEventListener("click", () => {
+      if (map) map.setView([AIRPORT.lat, AIRPORT.lon], 9);
+      else {
+        fallbackScale = 4.5;
+        renderFallbackMap([...tracked.values()]);
+      }
+    });
+    if (!window.L) {
+      setupFallbackMap();
+      return;
+    }
     map = L.map("map", { zoomControl: true, scrollWheelZoom: false, preferCanvas: true }).setView([AIRPORT.lat, AIRPORT.lon], 9);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     }).addTo(map);
     addRunway();
-    $("#recenter-map").addEventListener("click", () => map.setView([AIRPORT.lat, AIRPORT.lon], 9));
+  }
+
+  function setupFallbackMap() {
+    const container = $("#map");
+    container.classList.add("map-fallback");
+    container.innerHTML = `<div class="fallback-map-controls" aria-label="Map zoom controls"><button type="button" data-map-zoom="out" aria-label="Zoom out">−</button><button type="button" data-map-zoom="in" aria-label="Zoom in">+</button></div><svg id="fallback-map-svg" viewBox="0 0 1000 500" role="img" aria-label="Schematic map centered on Van Nuys Airport"></svg>`;
+    container.addEventListener("click", (event) => {
+      const zoom = event.target.closest("[data-map-zoom]");
+      if (zoom) {
+        fallbackScale = Math.max(2.5, Math.min(18, fallbackScale * (zoom.dataset.mapZoom === "in" ? 1.35 : 1 / 1.35)));
+        renderFallbackMap([...tracked.values()]);
+        return;
+      }
+      const aircraft = event.target.closest("[data-hex]");
+      if (aircraft) selectAircraft(aircraft.dataset.hex);
+    });
+    renderFallbackMap([...tracked.values()]);
+  }
+
+  function renderFallbackMap(items) {
+    const svg = $("#fallback-map-svg");
+    if (!svg) return;
+    const scale = fallbackScale;
+    const project = (point) => ({
+      x: 500 + (point.lon - AIRPORT.lon) * 60 * Math.cos(AIRPORT.lat * Math.PI / 180) * scale,
+      y: 250 - (point.lat - AIRPORT.lat) * 60 * scale
+    });
+    const grid = [];
+    for (const offset of [-80, -60, -40, -20, 20, 40, 60, 80]) {
+      const x = 500 + offset * scale;
+      const y = 250 + offset * scale;
+      if (x > 0 && x < 1000) grid.push(`<path d="M${x} 0V500"/>`);
+      if (y > 0 && y < 500) grid.push(`<path d="M0 ${y}H1000"/>`);
+    }
+    const runwayHalf = 0.68;
+    const runwayHeading = 160 * Math.PI / 180;
+    const runwayEast = Math.sin(runwayHeading) * runwayHalf;
+    const runwayNorth = Math.cos(runwayHeading) * runwayHalf;
+    const runway = `<line class="fallback-runway" x1="${500 - runwayEast * scale}" y1="${250 + runwayNorth * scale}" x2="${500 + runwayEast * scale}" y2="${250 - runwayNorth * scale}"/><text class="fallback-runway-label" x="${500 - runwayEast * scale - 18}" y="${250 + runwayNorth * scale + 16}">16</text><text class="fallback-runway-label" x="${500 + runwayEast * scale + 8}" y="${250 - runwayNorth * scale - 8}">34</text>`;
+    const aircraft = items.map((ac) => {
+      const point = project(ac);
+      if (point.x < 0 || point.x > 1000 || point.y < 0 || point.y > 500) return "";
+      const color = ac.statusKey === "inbound" ? "#81a17a" : ac.statusKey === "outbound" ? "#c87560" : "#e5b963";
+      const trail = ac.samples.map(project).filter((p) => p.x >= 0 && p.x <= 1000 && p.y >= 0 && p.y <= 500).map((p) => `${p.x},${p.y}`).join(" ");
+      return `${trail ? `<polyline class="fallback-trail" points="${trail}" stroke="${color}"/>` : ""}<g class="fallback-aircraft" data-hex="${esc(ac.hex)}" tabindex="0" role="button" aria-label="Select ${esc(ac.r || ac.hex)}" transform="translate(${point.x} ${point.y})"><path d="M0 -7 L5 7 L0 4 L-5 7 Z" fill="${color}" transform="rotate(${Number(ac.track) || 0})"/><text x="9" y="4">${esc(ac.r || ac.hex)}</text></g>`;
+    }).join("");
+    svg.innerHTML = `<rect width="1000" height="500" fill="#171d1c"/><g class="fallback-grid">${grid.join("")}</g><g class="fallback-rings"><circle cx="500" cy="250" r="${10 * scale}"/><circle cx="500" cy="250" r="${25 * scale}"/><circle cx="500" cy="250" r="${50 * scale}"/></g>${runway}<circle class="fallback-airport" cx="500" cy="250" r="4"/><text class="fallback-airport-label" x="510" y="244">VAN NUYS · KVNY</text>${aircraft || `<text class="fallback-empty" x="500" y="310">NO LIVE POSITIONS IN VIEW</text>`}<text class="fallback-scale" x="20" y="478">SCHEMATIC AIRSPACE · APPROXIMATE RANGE ${Math.round(250 / scale)} NM FROM FIELD</text>`;
   }
 
   function updateMap(items) {
-    if (!map) return;
+    if (!map) {
+      renderFallbackMap(items);
+      return;
+    }
     for (const ac of items) {
       const color = ac.statusKey === "inbound" ? "inbound" : ac.statusKey === "outbound" ? "outbound" : "nearby";
       const html = `<div class="aircraft-marker ${color}" style="transform:rotate(${Number(ac.track) || 0}deg)">▲</div><span class="aircraft-label">${esc(ac.r || ac.hex)}</span>`;
@@ -343,8 +404,10 @@
 
   async function refresh() {
     const status = $("#feed-status");
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const timeout = controller ? setTimeout(() => controller.abort(), 12_000) : null;
     try {
-      const response = await fetch(FEED_URL, { cache: "no-store", signal: AbortSignal.timeout(12_000) });
+      const response = await fetch(FEED_URL, { cache: "no-store", signal: controller?.signal });
       if (!response.ok) throw new Error(`Feed returned ${response.status}`);
       const payload = await response.json();
       if (!Array.isArray(payload.aircraft)) throw new Error("Feed response did not contain an aircraft list");
@@ -359,9 +422,14 @@
       $("#status-ticker").textContent = "250 NM POSITION COVERAGE · AIRPORT RELATION INFERRED ONLY WHEN MOVEMENT SUPPORTS IT · NEARBY TRAFFIC REMAINS UNCONFIRMED";
     } catch (error) {
       $("#live-dot").className = "live-dot error";
-      status.textContent = lastSuccessfulFetch ? "FEED DELAYED · SHOWING LAST POSITIONS" : "FEED UNAVAILABLE";
-      if (!lastSuccessfulFetch) $("#status-ticker").textContent = "LIVE FEED UNAVAILABLE · RETRYING AUTOMATICALLY · CHECK NETWORK OR ADSB.LOL AVAILABILITY";
+      const reason = error.name === "AbortError" ? "REQUEST TIMED OUT" : error instanceof TypeError ? "NETWORK / CORS ERROR" : "SOURCE ERROR";
+      status.textContent = lastSuccessfulFetch ? "FEED DELAYED" : reason;
+      $("#status-ticker").textContent = lastSuccessfulFetch ?
+        `${reason} · SHOWING LAST SUCCESSFUL POSITIONS · RETRYING` :
+        `${reason} · ADSB.LOL POSITIONS UNAVAILABLE · RETRYING AUTOMATICALLY`;
       console.warn("ADS-B refresh failed", error);
+    } finally {
+      if (timeout) clearTimeout(timeout);
     }
   }
 
@@ -433,11 +501,7 @@
 
   function start() {
     setupControls();
-    if (window.L) setupMap();
-    else {
-      $("#map").classList.add("map-unavailable");
-      $("#map").textContent = "MAP LIBRARY UNAVAILABLE — LIVE TRAFFIC BOARD REMAINS ACTIVE";
-    }
+    setupMap();
     loadRegistry();
     renderHistory();
     updateClock();
