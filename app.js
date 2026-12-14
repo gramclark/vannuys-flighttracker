@@ -2,11 +2,10 @@
   "use strict";
 
   const AIRPORT = { lat: 34.2098, lon: -118.4897 };
-  const DIRECT_FEED_URL = "https://api.adsb.lol/v2/point/34.2098/-118.4897/250";
-  // Optional HTTPS URL for a first-party proxy that returns the same ADSB.lol JSON response.
-  const PROXY_FEED_URL = "";
+  const SNAPSHOT_URL = "data/adsb-snapshot.json";
   const REFRESH_MS = 10 * 60_000;
   const MAX_RETRY_MS = 60 * 60_000;
+  const DELAYED_MS = REFRESH_MS * 2;
   const STALE_MS = REFRESH_MS * 3;
   const HISTORY_KEY = "vny-airwatch-history-v1";
   const PREFS_KEY = "vny-airwatch-audio-v1";
@@ -421,29 +420,34 @@
     return Number.isFinite(date) ? Math.max(0, date - Date.now()) : null;
   }
 
-  async function fetchAircraft(endpoint) {
+  async function fetchAircraft() {
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     const timeout = controller ? setTimeout(() => controller.abort(), 12_000) : null;
+    const endpoint = new URL(SNAPSHOT_URL, document.baseURI);
+    endpoint.searchParams.set("refresh", String(Date.now()));
     try {
       const response = await fetch(endpoint, { cache: "no-store", signal: controller?.signal });
       if (!response.ok) {
         const error = new Error(`Feed returned HTTP ${response.status}`);
+        error.endpoint = endpoint.href;
         error.status = response.status;
         error.retryAfterMs = retryAfterMs(response.headers.get("Retry-After"));
         throw error;
       }
       const payload = await response.json();
-      const list = Array.isArray(payload.ac) ? payload.ac :
-        Array.isArray(payload.aircraft) ? payload.aircraft : null;
-      if (!list) {
-        const error = new Error("Feed response did not contain an ac or aircraft array");
+      const list = payload && Array.isArray(payload.ac) ? payload.ac :
+        payload && Array.isArray(payload.aircraft) ? payload.aircraft : null;
+      const fetchedAt = payload && typeof payload.fetchedAt === "string" ? Date.parse(payload.fetchedAt) : NaN;
+      if (!list || !Number.isFinite(fetchedAt)) {
+        const error = new Error("Snapshot response did not contain a valid fetchedAt timestamp and aircraft array");
         error.code = "INVALID_RESPONSE";
         throw error;
       }
-      return list;
+      return { list, fetchedAt };
     } catch (cause) {
+      if (cause instanceof Error && !cause.endpoint) cause.endpoint = endpoint.href;
       if (cause instanceof SyntaxError) {
-        const error = new Error("Feed returned invalid JSON");
+        const error = new Error("Snapshot returned invalid JSON");
         error.code = "INVALID_JSON";
         error.cause = cause;
         throw error;
@@ -454,57 +458,18 @@
     }
   }
 
-  async function fetchAircraftWithFallback() {
-    const errors = [];
-    const endpoints = [];
-    if (PROXY_FEED_URL) {
-      try {
-        const proxy = new URL(PROXY_FEED_URL);
-        if (proxy.protocol !== "https:") throw new Error("PROXY_FEED_URL must use HTTPS");
-        endpoints.push(proxy.href);
-      } catch (cause) {
-        const error = new Error("PROXY_FEED_URL must be an absolute HTTPS URL");
-        error.code = "INVALID_PROXY_URL";
-        error.cause = cause;
-        errors.push({ endpoint: PROXY_FEED_URL, error });
-        console.warn(error.message, cause);
-      }
-    }
-    endpoints.push(DIRECT_FEED_URL);
-    for (const endpoint of endpoints) {
-      try {
-        return await fetchAircraft(endpoint);
-      } catch (error) {
-        error.endpoint = endpoint;
-        errors.push({ endpoint, error });
-      }
-    }
-    const preferred = errors.find(({ error }) => error.status === 429) ||
-      errors.find(({ error }) => error.status >= 500) || errors[errors.length - 1];
-    const last = preferred?.error || new Error("No ADS-B feed endpoint configured");
-    last.attempts = errors.map(({ endpoint, error }) => {
-      try {
-        return `${new URL(endpoint).host}: ${error.message}`;
-      } catch {
-        return `proxy configuration: ${error.message}`;
-      }
-    });
-    throw last;
-  }
-
   function describeFeedFailure(error) {
-    if (error.name === "AbortError") return "FEED REQUEST TIMED OUT";
+    if (error.name === "AbortError") return "SNAPSHOT REQUEST TIMED OUT";
     let source = "FEED";
     try {
       if (error.endpoint) source = new URL(error.endpoint).hostname.toUpperCase();
     } catch {}
-    if (error.status === 429) return `${source} RATE LIMITED · HTTP 429`;
-    if (error.status >= 500) return `${source} SERVER ERROR · HTTP ${error.status}`;
-    if (error.status) return `${source} HTTP ${error.status}`;
-    if (["INVALID_RESPONSE", "INVALID_JSON"].includes(error.code)) return "UNEXPECTED FEED RESPONSE";
-    if (error.code === "INVALID_PROXY_URL") return error.message;
-    if (error instanceof TypeError) return "FETCH FAILED · CHECK CORS / DNS / TLS / CONTENT BLOCKERS";
-    return "FEED RESPONSE ERROR";
+    if (error.status === 429) return `${source} SNAPSHOT RATE LIMITED · HTTP 429`;
+    if (error.status >= 500) return `${source} SNAPSHOT SERVER ERROR · HTTP ${error.status}`;
+    if (error.status) return `${source} SNAPSHOT HTTP ${error.status}`;
+    if (["INVALID_RESPONSE", "INVALID_JSON"].includes(error.code)) return "UNEXPECTED SNAPSHOT RESPONSE";
+    if (error instanceof TypeError) return "SNAPSHOT FETCH FAILED · CHECK SITE / NETWORK";
+    return "SNAPSHOT RESPONSE ERROR";
   }
 
   function nextRetryDelay(error) {
@@ -531,17 +496,21 @@
     let nextDelay = REFRESH_MS;
     let jitterScheduled = true;
     try {
-      const list = await fetchAircraftWithFallback();
-      const items = classifyTraffic(list, Date.now());
+      const snapshot = await fetchAircraft();
+      const items = classifyTraffic(snapshot.list, Date.now());
       consecutiveFailures = 0;
-      lastSuccessfulFetch = Date.now();
+      lastSuccessfulFetch = snapshot.fetchedAt;
       renderBoard(items);
       updateMap(items);
       renderHistory();
       $("#last-update").textContent = new Date(lastSuccessfulFetch).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      $("#live-dot").className = "live-dot online";
-      status.textContent = `${items.length} AIRCRAFT · LIVE`;
-      $("#status-ticker").textContent = "250 NM POSITION COVERAGE · AIRPORT RELATION INFERRED ONLY WHEN MOVEMENT SUPPORTS IT · NEARBY TRAFFIC REMAINS UNCONFIRMED";
+      const ageSeconds = Math.max(0, Math.floor((Date.now() - lastSuccessfulFetch) / 1000));
+      const delayed = ageSeconds > DELAYED_MS / 1000;
+      const stale = ageSeconds > STALE_MS / 1000;
+      $("#live-dot").className = stale ? "live-dot error" : delayed ? "live-dot" : "live-dot online";
+      status.textContent = stale ? "FEED STALE" : delayed ? "FEED DELAYED" : `${items.length} AIRCRAFT · LIVE`;
+      const freshness = ageSeconds ? ` · SNAPSHOT ${ageSeconds}s OLD` : "";
+      $("#status-ticker").textContent = `250 NM POSITION COVERAGE${freshness} · AIRPORT RELATION INFERRED ONLY WHEN MOVEMENT SUPPORTS IT · NEARBY TRAFFIC REMAINS UNCONFIRMED`;
     } catch (error) {
       $("#live-dot").className = "live-dot error";
       const reason = describeFeedFailure(error);
@@ -550,10 +519,9 @@
       const ageSeconds = lastSuccessfulFetch ? Math.floor((Date.now() - lastSuccessfulFetch) / 1000) : null;
       status.textContent = lastSuccessfulFetch && ageSeconds > STALE_MS / 1000 ? "FEED STALE" :
         lastSuccessfulFetch ? "FEED DELAYED" : reason;
-      const attempts = error.attempts?.length > 1 ? ` · ATTEMPTS: ${error.attempts.join(" | ")}` : "";
       const lastData = ageSeconds === null ? "" : ` · LAST DATA ${ageSeconds}s OLD`;
       const retryHeader = Number.isFinite(error.retryAfterMs) ? " · RETRY-AFTER HONORED" : "";
-      $("#status-ticker").textContent = `${reason}${attempts}${lastData}${retryHeader} · RETRY IN ${Math.round(nextDelay / 1000)}s`;
+      $("#status-ticker").textContent = `${reason}${lastData}${retryHeader} · RETRY IN ${Math.round(nextDelay / 1000)}s`;
       console.warn("ADS-B refresh failed", error);
     } finally {
       scheduleRefresh(nextDelay, jitterScheduled);
