@@ -180,19 +180,23 @@
   function renderBoard(items) {
     const arrivals = items.filter((a) => a.statusKey === "inbound");
     const departures = items.filter((a) => a.statusKey === "outbound");
+    const nearby = items.filter((a) => ["nearby", "ground"].includes(a.statusKey));
     arrivals.sort((a, b) => a.distance - b.distance);
     departures.sort((a, b) => a.distance - b.distance);
+    nearby.sort((a, b) => a.distance - b.distance);
     $("#arrival-count").innerHTML = flap(String(arrivals.length).padStart(2, "0"), "arrival-count");
     $("#departure-count").innerHTML = flap(String(departures.length).padStart(2, "0"), "departure-count");
+    $("#nearby-count").innerHTML = flap(String(nearby.length).padStart(2, "0"), "nearby-count");
     renderRows("#arrivals-list", "#arrivals-empty", arrivals, "arrivals");
     renderRows("#departures-list", "#departures-empty", departures, "departures");
+    renderRows("#nearby-list", "#nearby-empty", nearby, "nearby");
   }
 
   function renderRows(selector, emptySelector, items, listKey) {
     const container = $(selector);
     $(emptySelector).hidden = items.length > 0;
     container.innerHTML = items.slice(0, 10).map((ac) => `
-      <article class="traffic-row ${ac.statusKey === "nearby" ? "nearby" : ""}" tabindex="0" role="button" data-hex="${esc(ac.hex)}" aria-label="Select ${esc(ac.r || ac.hex)}">
+      <article class="traffic-row ${ac.statusKey === "nearby" ? "nearby" : ""} ${ac.statusKey === "ground" ? "status-ground" : ""}" tabindex="0" role="button" data-hex="${esc(ac.hex)}" aria-label="Select ${esc(ac.r || ac.hex)}">
         <div class="reg-and-type"><span class="row-reg">${flap(ac.r || ac.hex, `${listKey}-${ac.hex}-reg`)}</span><span class="row-type">${esc(aircraftType(ac))}</span></div>
         <span class="row-callsign">${flap(ac.flight?.trim() || "—", `${listKey}-${ac.hex}-flight`)}</span>
         <span class="row-altitude">${flap(fmt(ac.alt_baro, " FT"), `${listKey}-${ac.hex}-alt`)}<br>${flap(fmt(ac.gs, " KT"), `${listKey}-${ac.hex}-speed`)}</span>
@@ -410,8 +414,9 @@
       const response = await fetch(FEED_URL, { cache: "no-store", signal: controller?.signal });
       if (!response.ok) throw new Error(`Feed returned ${response.status}`);
       const payload = await response.json();
-      if (!Array.isArray(payload.aircraft)) throw new Error("Feed response did not contain an aircraft list");
-      const items = classifyTraffic(payload.aircraft, Date.now());
+      const list = Array.isArray(payload.ac) ? payload.ac : Array.isArray(payload.aircraft) ? payload.aircraft : null;
+      if (!list) throw new Error("Feed response did not contain an aircraft list");
+      const items = classifyTraffic(list, Date.now());
       lastSuccessfulFetch = Date.now();
       renderBoard(items);
       updateMap(items);
