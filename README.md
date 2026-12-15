@@ -50,5 +50,5 @@ No secrets or API keys are required. The site is a static deployment; GitHub Pag
 
 - Sound starts **off**. Enable it from the board after a user gesture; preview and inbound/outbound tones use the Web Audio API. The new-traffic alert is optional, cooldowns are per aircraft, and the volume setting is stored locally.
 - Reduced-motion preferences disable the character-flap animation.
-- The default map shows a close view of Van Nuys within the feed's 3 NM radius; use the map controls to zoom or **Center on VNY**.
+- The default map shows a close view of Van Nuys within the feed's 3 NM radius; use the map controls to zoom or **Focus on VNY**.
 - Registration/ICAO lookup links open public records in a new tab.
