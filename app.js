@@ -2,6 +2,9 @@
   "use strict";
 
   const AIRPORT = { lat: 34.2098, lon: -118.4897 };
+  const COVERAGE_RADIUS_NM = 3;
+  const DEFAULT_MAP_ZOOM = 12;
+  const DEFAULT_FALLBACK_SCALE = 83;
   const SNAPSHOT_URL = "data/adsb-snapshot.json";
   const REFRESH_MS = 10 * 60_000;
   const MAX_RETRY_MS = 60 * 60_000;
@@ -24,7 +27,7 @@
   let consecutiveFailures = 0;
   let refreshTimer = null;
   let audioContext;
-  let fallbackScale = 4.5;
+  let fallbackScale = DEFAULT_FALLBACK_SCALE;
   let prefs = { enabled: false, volume: 0.35, newAircraft: false, cooldownMs: 120_000 };
 
   const $ = (selector) => document.querySelector(selector);
@@ -231,11 +234,22 @@
     }).bindTooltip("VAN NUYS · KVNY").addTo(map);
   }
 
+  function addCoverageBoundary() {
+    L.circle([AIRPORT.lat, AIRPORT.lon], {
+      radius: COVERAGE_RADIUS_NM * 1852,
+      color: "#e5b963",
+      weight: 1,
+      opacity: 0.65,
+      fillOpacity: 0.04,
+      dashArray: "4 5"
+    }).addTo(map);
+  }
+
   function setupMap() {
     $("#recenter-map").addEventListener("click", () => {
-      if (map) map.setView([AIRPORT.lat, AIRPORT.lon], 9);
+      if (map) map.setView([AIRPORT.lat, AIRPORT.lon], DEFAULT_MAP_ZOOM);
       else {
-        fallbackScale = 4.5;
+        fallbackScale = DEFAULT_FALLBACK_SCALE;
         renderFallbackMap([...tracked.values()]);
       }
     });
@@ -243,10 +257,11 @@
       setupFallbackMap();
       return;
     }
-    map = L.map("map", { zoomControl: true, scrollWheelZoom: false, preferCanvas: true }).setView([AIRPORT.lat, AIRPORT.lon], 9);
+    map = L.map("map", { zoomControl: true, scrollWheelZoom: false, preferCanvas: true }).setView([AIRPORT.lat, AIRPORT.lon], DEFAULT_MAP_ZOOM);
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     }).addTo(map);
+    addCoverageBoundary();
     addRunway();
   }
 
@@ -257,7 +272,7 @@
     container.addEventListener("click", (event) => {
       const zoom = event.target.closest("[data-map-zoom]");
       if (zoom) {
-        fallbackScale = Math.max(2.5, Math.min(18, fallbackScale * (zoom.dataset.mapZoom === "in" ? 1.35 : 1 / 1.35)));
+        fallbackScale = Math.max(30, Math.min(200, fallbackScale * (zoom.dataset.mapZoom === "in" ? 1.35 : 1 / 1.35)));
         renderFallbackMap([...tracked.values()]);
         return;
       }
@@ -276,7 +291,7 @@
       y: 250 - (point.lat - AIRPORT.lat) * 60 * scale
     });
     const grid = [];
-    for (const offset of [-80, -60, -40, -20, 20, 40, 60, 80]) {
+    for (const offset of [-2, -1, 1, 2]) {
       const x = 500 + offset * scale;
       const y = 250 + offset * scale;
       if (x > 0 && x < 1000) grid.push(`<path d="M${x} 0V500"/>`);
@@ -294,7 +309,7 @@
       const trail = ac.samples.map(project).filter((p) => p.x >= 0 && p.x <= 1000 && p.y >= 0 && p.y <= 500).map((p) => `${p.x},${p.y}`).join(" ");
       return `${trail ? `<polyline class="fallback-trail" points="${trail}" stroke="${color}"/>` : ""}<g class="fallback-aircraft" data-hex="${esc(ac.hex)}" tabindex="0" role="button" aria-label="Select ${esc(ac.r || ac.hex)}" transform="translate(${point.x} ${point.y})"><path d="M0 -7 L5 7 L0 4 L-5 7 Z" fill="${color}" transform="rotate(${Number(ac.track) || 0})"/><text x="9" y="4">${esc(ac.r || ac.hex)}</text></g>`;
     }).join("");
-    svg.innerHTML = `<rect width="1000" height="500" fill="#171d1c"/><g class="fallback-grid">${grid.join("")}</g><g class="fallback-rings"><circle cx="500" cy="250" r="${10 * scale}"/><circle cx="500" cy="250" r="${25 * scale}"/><circle cx="500" cy="250" r="${50 * scale}"/></g>${runway}<circle class="fallback-airport" cx="500" cy="250" r="4"/><text class="fallback-airport-label" x="510" y="244">VAN NUYS · KVNY</text>${aircraft || `<text class="fallback-empty" x="500" y="310">NO LIVE POSITIONS IN VIEW</text>`}<text class="fallback-scale" x="20" y="478">SCHEMATIC AIRSPACE · APPROXIMATE RANGE ${Math.round(250 / scale)} NM FROM FIELD</text>`;
+    svg.innerHTML = `<rect width="1000" height="500" fill="#171d1c"/><g class="fallback-grid">${grid.join("")}</g><g class="fallback-rings"><circle cx="500" cy="250" r="${scale}"/><circle cx="500" cy="250" r="${2 * scale}"/><circle cx="500" cy="250" r="${COVERAGE_RADIUS_NM * scale}"/></g>${runway}<circle class="fallback-airport" cx="500" cy="250" r="4"/><text class="fallback-airport-label" x="510" y="244">VAN NUYS · KVNY</text>${aircraft || `<text class="fallback-empty" x="500" y="310">NO LIVE POSITIONS IN VIEW</text>`}<text class="fallback-scale" x="20" y="478">SCHEMATIC AIRSPACE · ±${(250 / scale).toFixed(1)} NM FROM KVNY · ${COVERAGE_RADIUS_NM} NM FEED RADIUS</text>`;
   }
 
   function updateMap(items) {
@@ -510,7 +525,7 @@
       $("#live-dot").className = stale ? "live-dot error" : delayed ? "live-dot" : "live-dot online";
       status.textContent = stale ? "FEED STALE" : delayed ? "FEED DELAYED" : `${items.length} AIRCRAFT · LIVE`;
       const freshness = ageSeconds ? ` · SNAPSHOT ${ageSeconds}s OLD` : "";
-      $("#status-ticker").textContent = `250 NM POSITION COVERAGE${freshness} · AIRPORT RELATION INFERRED ONLY WHEN MOVEMENT SUPPORTS IT · NEARBY TRAFFIC REMAINS UNCONFIRMED`;
+      $("#status-ticker").textContent = `${COVERAGE_RADIUS_NM} NM POSITION COVERAGE AROUND KVNY${freshness} · AIRPORT RELATION INFERRED ONLY WHEN MOVEMENT SUPPORTS IT · NEARBY TRAFFIC REMAINS UNCONFIRMED`;
     } catch (error) {
       $("#live-dot").className = "live-dot error";
       const reason = describeFeedFailure(error);

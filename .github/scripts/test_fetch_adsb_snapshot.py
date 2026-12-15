@@ -6,10 +6,16 @@ import tempfile
 import unittest
 from urllib.error import URLError
 
-from fetch_adsb_snapshot import make_snapshot, refresh_snapshot
+from fetch_adsb_snapshot import FEED_URL, make_snapshot, refresh_snapshot
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_feed_is_scoped_to_kvny_with_three_nm_radius(self):
+        self.assertEqual(
+            FEED_URL,
+            "https://api.adsb.lol/v2/point/34.2098/-118.4897/3",
+        )
+
     def test_normalizes_documented_and_legacy_array_names(self):
         self.assertEqual(make_snapshot({"ac": [{"hex": "abc123"}]})["ac"], [{"hex": "abc123"}])
         self.assertEqual(make_snapshot({"aircraft": [{"hex": "abc123"}]})["ac"], [{"hex": "abc123"}])
