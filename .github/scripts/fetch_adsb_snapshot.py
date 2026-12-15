@@ -12,7 +12,7 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 
-FEED_URL = "https://api.adsb.lol/v2/point/34.2098/-118.4897/250"
+FEED_URL = "https://api.adsb.lol/v2/point/34.2098/-118.4897/3"
 MAX_RESPONSE_BYTES = 20 * 1024 * 1024
 
 
