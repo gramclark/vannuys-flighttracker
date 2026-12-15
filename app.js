@@ -20,6 +20,8 @@
   const rowValues = new Map();
   const mapLayers = [];
   let selectedHex = null;
+  let photoRequestId = 0;
+  let photoController = null;
   let feedInitialized = false;
   let registry = [];
   let activeCategory = "all";
@@ -230,9 +232,6 @@
     L.polyline([[center.lat - dLat, center.lon - dLon], [center.lat + dLat, center.lon + dLon]], {
       color: "#272a26", weight: 1, dashArray: "7 5", opacity: 0.9
     }).addTo(map);
-    L.marker([center.lat, center.lon], {
-      icon: L.divIcon({ className: "", html: '<span class="airport-pin">✈</span>', iconSize: [18, 18], iconAnchor: [9, 9] })
-    }).bindTooltip("VAN NUYS · KVNY").addTo(map);
   }
 
   function addCoverageBoundary() {
@@ -323,7 +322,7 @@
       const trail = ac.samples.map(project).filter((p) => p.x >= 0 && p.x <= 1000 && p.y >= 0 && p.y <= 500).map((p) => `${p.x},${p.y}`).join(" ");
       return `${trail ? `<polyline class="fallback-trail" points="${trail}" stroke="${color}"/>` : ""}<g class="fallback-aircraft" data-hex="${esc(ac.hex)}" tabindex="0" role="button" aria-label="Select ${esc(ac.r || ac.hex)}" transform="translate(${point.x} ${point.y})"><path d="M0 -7 L5 7 L0 4 L-5 7 Z" fill="${color}" transform="rotate(${Number(ac.track) || 0})"/><text x="9" y="4">${esc(ac.r || ac.hex)}</text></g>`;
     }).join("");
-    svg.innerHTML = `<rect width="1000" height="500" fill="#171d1c"/><g class="fallback-grid">${grid.join("")}</g><g class="fallback-rings"><circle cx="${centerX}" cy="${centerY}" r="${scale}"/><circle cx="${centerX}" cy="${centerY}" r="${2 * scale}"/><circle cx="${centerX}" cy="${centerY}" r="${COVERAGE_RADIUS_NM * scale}"/></g>${runway}<circle class="fallback-airport" cx="${centerX}" cy="${centerY}" r="4"/><text class="fallback-airport-label" x="${centerX + 10}" y="${centerY - 6}">VAN NUYS · KVNY</text>${aircraft || `<text class="fallback-empty" x="500" y="310">NO LIVE POSITIONS IN VIEW</text>`}<text class="fallback-scale" x="20" y="478">SCHEMATIC AIRSPACE · ±${(250 / scale).toFixed(1)} NM FROM KVNY · ${COVERAGE_RADIUS_NM} NM FEED RADIUS</text>`;
+    svg.innerHTML = `<rect width="1000" height="500" fill="#171d1c"/><g class="fallback-grid">${grid.join("")}</g><g class="fallback-rings"><circle cx="${centerX}" cy="${centerY}" r="${scale}"/><circle cx="${centerX}" cy="${centerY}" r="${2 * scale}"/><circle cx="${centerX}" cy="${centerY}" r="${COVERAGE_RADIUS_NM * scale}"/></g>${runway}<text class="fallback-airport-label" x="${centerX + 10}" y="${centerY - 6}">VAN NUYS · KVNY</text>${aircraft || `<text class="fallback-empty" x="500" y="310">NO LIVE POSITIONS IN VIEW</text>`}<text class="fallback-scale" x="20" y="478">SCHEMATIC AIRSPACE · ±${(250 / scale).toFixed(1)} NM FROM KVNY · ${COVERAGE_RADIUS_NM} NM FEED RADIUS</text>`;
   }
 
   function updateMap(items) {
@@ -365,6 +364,7 @@
     const ac = tracked.get(normalizeHex(hex));
     if (!ac) return;
     selectedHex = ac.hex;
+    loadAircraftPhoto(ac);
     const info = registryRecord(ac);
     $("#detail-status").textContent = ac.status;
     $("#selected-identity").innerHTML = `<span class="registration-large">${esc(ac.r || "REGISTRATION UNKNOWN")}</span><span class="aircraft-subtitle">${esc(aircraftType(ac))}${ac.t ? ` · ${esc(ac.t)}` : ""}</span>`;
@@ -390,6 +390,48 @@
     }
     const marker = markers.get(ac.hex);
     if (marker && map) map.panTo(marker.getLatLng(), { animate: true });
+  }
+
+  async function loadAircraftPhoto(ac) {
+    if (photoController) photoController.abort();
+    photoController = null;
+    const requestId = ++photoRequestId;
+    const photoPanel = $("#aircraft-photo");
+    if (!/^[0-9a-f]{6}$/i.test(ac.hex)) {
+      photoPanel.innerHTML = VNYAircraftPhoto.renderStatus("PHOTO LOOKUP REQUIRES AN ICAO HEX");
+      return;
+    }
+
+    photoPanel.innerHTML = VNYAircraftPhoto.renderStatus("LOADING AIRCRAFT PHOTO…");
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    photoController = controller;
+    const timeout = controller ? setTimeout(() => controller.abort(), 12_000) : null;
+    try {
+      const response = await fetch(`https://api.planespotters.net/pub/photos/hex/${encodeURIComponent(ac.hex)}`, {
+        signal: controller?.signal
+      });
+      if (!response.ok) throw new Error(`Photo service returned HTTP ${response.status}`);
+      const photo = VNYAircraftPhoto.parse(await response.json());
+      if (requestId !== photoRequestId || selectedHex !== ac.hex) return;
+      if (!photo) {
+        photoPanel.innerHTML = VNYAircraftPhoto.renderStatus("NO AIRCRAFT PHOTO AVAILABLE");
+        return;
+      }
+      photoPanel.innerHTML = VNYAircraftPhoto.render(photo, ac.r || ac.hex);
+      photoPanel.querySelector("img").addEventListener("error", () => {
+        if (requestId === photoRequestId && selectedHex === ac.hex) {
+          photoPanel.innerHTML = VNYAircraftPhoto.renderStatus("AIRCRAFT PHOTO COULD NOT BE LOADED");
+        }
+      }, { once: true });
+    } catch (error) {
+      if (requestId !== photoRequestId || selectedHex !== ac.hex) return;
+      const message = error.name === "AbortError" ? "PHOTO LOOKUP TIMED OUT" : "PHOTO SERVICE UNAVAILABLE";
+      photoPanel.innerHTML = VNYAircraftPhoto.renderStatus(message);
+      console.warn("Aircraft photo lookup failed", error);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+      if (photoController === controller) photoController = null;
+    }
   }
 
   function renderHistory() {

@@ -9,6 +9,7 @@
     <title>VNY Airwatch — Van Nuys Airport</title>
     <link rel="preconnect" href="https://unpkg.com">
     <link rel="preconnect" href="https://api.adsb.lol">
+    <link rel="preconnect" href="https://api.planespotters.net">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
     <link rel="stylesheet" href="styles.css">
   </head>
@@ -80,6 +81,9 @@
             <span class="registration-large">— — —</span>
             <span class="aircraft-subtitle">SELECT AN AIRCRAFT ON THE BOARD OR MAP</span>
           </div>
+          <div class="aircraft-photo" id="aircraft-photo" aria-live="polite">
+            <p class="aircraft-photo-status">SELECT AN AIRCRAFT TO LOAD ITS PHOTO</p>
+          </div>
           <dl class="spec-grid" id="aircraft-details">
             <div><dt>ICAO HEX</dt><dd>—</dd></div><div><dt>CALLSIGN</dt><dd>—</dd></div>
             <div><dt>ALTITUDE</dt><dd>—</dd></div><div><dt>GROUND SPEED</dt><dd>—</dd></div>
@@ -122,6 +126,7 @@
       </footer>
     </main>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+    <script src="aircraft-photo.js" defer></script>
     <script src="app.js" defer></script>
   </body>
 </html>

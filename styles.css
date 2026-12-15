@@ -94,7 +94,6 @@ h2 { margin: 0; font-size: 12px; letter-spacing: .15em; font-weight: 600; }
 .fallback-runway { stroke: #c1b999; stroke-width: 8; stroke-linecap: square; }
 .fallback-runway-label, .fallback-airport-label, .fallback-aircraft text, .fallback-scale, .fallback-empty { fill: var(--muted); font: 11px var(--mono); }
 .fallback-runway-label { fill: var(--amber); }
-.fallback-airport { fill: var(--amber); stroke: #111312; stroke-width: 2; }
 .fallback-airport-label { fill: var(--ivory); font-size: 12px; }
 .fallback-aircraft { cursor: pointer; }
 .fallback-aircraft:focus path { stroke: var(--ivory); stroke-width: 2; }
@@ -109,6 +108,13 @@ h2 { margin: 0; font-size: 12px; letter-spacing: .15em; font-weight: 600; }
 .selected-identity { display: flex; flex-direction: column; padding: 13px 12px 10px; border-bottom: 1px solid var(--line); }
 .registration-large { min-height: 47px; font-size: clamp(24px, 3vw, 35px); letter-spacing: .08em; font-weight: 700; color: var(--amber); }
 .aircraft-subtitle { color: var(--muted); font-size: 9px; }
+.aircraft-photo { padding: 10px; border-bottom: 1px solid var(--line); }
+.aircraft-photo-status { margin: 0; color: var(--muted); font-size: 8px; letter-spacing: .06em; }
+.aircraft-photo figure { margin: 0; }
+.aircraft-photo figure > a { display: block; }
+.aircraft-photo img { display: block; width: 100%; max-height: 240px; object-fit: contain; background: #101211; }
+.aircraft-photo figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px 10px; padding-top: 7px; color: var(--muted); font-size: 8px; }
+.aircraft-photo figcaption a { color: var(--amber); }
 .spec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 0; }
 .spec-grid div { min-height: 42px; padding: 7px 10px 5px; border-bottom: 1px solid #303430; }
 .spec-grid .wide { grid-column: 1 / -1; }
@@ -154,7 +160,6 @@ h2 { margin: 0; font-size: 12px; letter-spacing: .15em; font-weight: 600; }
 .leaflet-control-zoom a { background: #181b19 !important; color: var(--ivory) !important; border-color: var(--line) !important; }
 .leaflet-control-attribution { background: #111312cc !important; color: var(--muted) !important; }
 .leaflet-control-attribution a { color: var(--amber) !important; }
-.airport-pin { color: var(--amber); font-size: 16px; text-shadow: 0 0 4px #000; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; } }
 @media (max-width: 900px) {
