@@ -3,6 +3,8 @@ name: Deploy VNY Airwatch to GitHub Pages
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "*/10 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -23,6 +25,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+      - name: Test snapshot validation
+        run: python3 .github/scripts/test_fetch_adsb_snapshot.py
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Assemble static site
@@ -31,6 +35,8 @@ jobs:
           cp index.html app.js styles.css _site/
           cp -R data _site/data
           touch _site/.nojekyll
+      - name: Fetch and validate ADSB.lol snapshot
+        run: python3 .github/scripts/fetch_adsb_snapshot.py --output _site/data/adsb-snapshot.json
       - name: Upload static site
         uses: actions/upload-pages-artifact@v3
         with:
