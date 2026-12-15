@@ -5,6 +5,7 @@
   const COVERAGE_RADIUS_NM = 3;
   const DEFAULT_MAP_ZOOM = 12;
   const DEFAULT_FALLBACK_SCALE = 83;
+  const MAP_AIRPORT_POSITION = { x: 0.58, y: 0.44 };
   const SNAPSHOT_URL = "data/adsb-snapshot.json";
   const REFRESH_MS = 10 * 60_000;
   const MAX_RETRY_MS = 60 * 60_000;
@@ -245,9 +246,18 @@
     }).addTo(map);
   }
 
+  function centerMapOnAirport(zoom = DEFAULT_MAP_ZOOM) {
+    map.setView([AIRPORT.lat, AIRPORT.lon], zoom, { animate: false });
+    const size = map.getSize();
+    map.panBy([
+      (0.5 - MAP_AIRPORT_POSITION.x) * size.x,
+      (0.5 - MAP_AIRPORT_POSITION.y) * size.y
+    ], { animate: false });
+  }
+
   function setupMap() {
     $("#recenter-map").addEventListener("click", () => {
-      if (map) map.setView([AIRPORT.lat, AIRPORT.lon], DEFAULT_MAP_ZOOM);
+      if (map) centerMapOnAirport();
       else {
         fallbackScale = DEFAULT_FALLBACK_SCALE;
         renderFallbackMap([...tracked.values()]);
@@ -257,12 +267,14 @@
       setupFallbackMap();
       return;
     }
-    map = L.map("map", { zoomControl: true, scrollWheelZoom: false, preferCanvas: true }).setView([AIRPORT.lat, AIRPORT.lon], DEFAULT_MAP_ZOOM);
+    map = L.map("map", { zoomControl: true, scrollWheelZoom: false, preferCanvas: true });
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 18, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
     }).addTo(map);
     addCoverageBoundary();
     addRunway();
+    centerMapOnAirport();
+    map.on("resize", () => centerMapOnAirport(map.getZoom()));
   }
 
   function setupFallbackMap() {
@@ -286,14 +298,16 @@
     const svg = $("#fallback-map-svg");
     if (!svg) return;
     const scale = fallbackScale;
+    const centerX = 1000 * MAP_AIRPORT_POSITION.x;
+    const centerY = 500 * MAP_AIRPORT_POSITION.y;
     const project = (point) => ({
-      x: 500 + (point.lon - AIRPORT.lon) * 60 * Math.cos(AIRPORT.lat * Math.PI / 180) * scale,
-      y: 250 - (point.lat - AIRPORT.lat) * 60 * scale
+      x: centerX + (point.lon - AIRPORT.lon) * 60 * Math.cos(AIRPORT.lat * Math.PI / 180) * scale,
+      y: centerY - (point.lat - AIRPORT.lat) * 60 * scale
     });
     const grid = [];
     for (const offset of [-2, -1, 1, 2]) {
-      const x = 500 + offset * scale;
-      const y = 250 + offset * scale;
+      const x = centerX + offset * scale;
+      const y = centerY + offset * scale;
       if (x > 0 && x < 1000) grid.push(`<path d="M${x} 0V500"/>`);
       if (y > 0 && y < 500) grid.push(`<path d="M0 ${y}H1000"/>`);
     }
@@ -301,7 +315,7 @@
     const runwayHeading = 160 * Math.PI / 180;
     const runwayEast = Math.sin(runwayHeading) * runwayHalf;
     const runwayNorth = Math.cos(runwayHeading) * runwayHalf;
-    const runway = `<line class="fallback-runway" x1="${500 - runwayEast * scale}" y1="${250 + runwayNorth * scale}" x2="${500 + runwayEast * scale}" y2="${250 - runwayNorth * scale}"/><text class="fallback-runway-label" x="${500 - runwayEast * scale - 18}" y="${250 + runwayNorth * scale + 16}">16</text><text class="fallback-runway-label" x="${500 + runwayEast * scale + 8}" y="${250 - runwayNorth * scale - 8}">34</text>`;
+    const runway = `<line class="fallback-runway" x1="${centerX - runwayEast * scale}" y1="${centerY + runwayNorth * scale}" x2="${centerX + runwayEast * scale}" y2="${centerY - runwayNorth * scale}"/><text class="fallback-runway-label" x="${centerX - runwayEast * scale - 18}" y="${centerY + runwayNorth * scale + 16}">16</text><text class="fallback-runway-label" x="${centerX + runwayEast * scale + 8}" y="${centerY - runwayNorth * scale - 8}">34</text>`;
     const aircraft = items.map((ac) => {
       const point = project(ac);
       if (point.x < 0 || point.x > 1000 || point.y < 0 || point.y > 500) return "";
@@ -309,7 +323,7 @@
       const trail = ac.samples.map(project).filter((p) => p.x >= 0 && p.x <= 1000 && p.y >= 0 && p.y <= 500).map((p) => `${p.x},${p.y}`).join(" ");
       return `${trail ? `<polyline class="fallback-trail" points="${trail}" stroke="${color}"/>` : ""}<g class="fallback-aircraft" data-hex="${esc(ac.hex)}" tabindex="0" role="button" aria-label="Select ${esc(ac.r || ac.hex)}" transform="translate(${point.x} ${point.y})"><path d="M0 -7 L5 7 L0 4 L-5 7 Z" fill="${color}" transform="rotate(${Number(ac.track) || 0})"/><text x="9" y="4">${esc(ac.r || ac.hex)}</text></g>`;
     }).join("");
-    svg.innerHTML = `<rect width="1000" height="500" fill="#171d1c"/><g class="fallback-grid">${grid.join("")}</g><g class="fallback-rings"><circle cx="500" cy="250" r="${scale}"/><circle cx="500" cy="250" r="${2 * scale}"/><circle cx="500" cy="250" r="${COVERAGE_RADIUS_NM * scale}"/></g>${runway}<circle class="fallback-airport" cx="500" cy="250" r="4"/><text class="fallback-airport-label" x="510" y="244">VAN NUYS · KVNY</text>${aircraft || `<text class="fallback-empty" x="500" y="310">NO LIVE POSITIONS IN VIEW</text>`}<text class="fallback-scale" x="20" y="478">SCHEMATIC AIRSPACE · ±${(250 / scale).toFixed(1)} NM FROM KVNY · ${COVERAGE_RADIUS_NM} NM FEED RADIUS</text>`;
+    svg.innerHTML = `<rect width="1000" height="500" fill="#171d1c"/><g class="fallback-grid">${grid.join("")}</g><g class="fallback-rings"><circle cx="${centerX}" cy="${centerY}" r="${scale}"/><circle cx="${centerX}" cy="${centerY}" r="${2 * scale}"/><circle cx="${centerX}" cy="${centerY}" r="${COVERAGE_RADIUS_NM * scale}"/></g>${runway}<circle class="fallback-airport" cx="${centerX}" cy="${centerY}" r="4"/><text class="fallback-airport-label" x="${centerX + 10}" y="${centerY - 6}">VAN NUYS · KVNY</text>${aircraft || `<text class="fallback-empty" x="500" y="310">NO LIVE POSITIONS IN VIEW</text>`}<text class="fallback-scale" x="20" y="478">SCHEMATIC AIRSPACE · ±${(250 / scale).toFixed(1)} NM FROM KVNY · ${COVERAGE_RADIUS_NM} NM FEED RADIUS</text>`;
   }
 
   function updateMap(items) {
