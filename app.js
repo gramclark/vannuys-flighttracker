@@ -20,6 +20,7 @@
   const rowValues = new Map();
   const mapLayers = [];
   let selectedHex = null;
+  let latestDepartureTime = null;
   let photoRequestId = 0;
   let photoController = null;
   let feedInitialized = false;
@@ -388,8 +389,25 @@
     } else {
       $("#source-links").innerHTML = `<span>PUBLIC RECORDS</span><a href="https://registry.faa.gov/aircraftinquiry/Search/NNumberResult?nNumberTxt=${encodeURIComponent((ac.r || "").replace(/^N/i, ""))}" target="_blank" rel="noopener noreferrer">FAA REGISTRY</a><a href="https://globe.adsbexchange.com/?icao=${encodeURIComponent(ac.hex)}" target="_blank" rel="noopener noreferrer">ADSB EXCHANGE</a>`;
     }
+
     const marker = markers.get(ac.hex);
     if (marker && map) map.panTo(marker.getLatLng(), { animate: true });
+  }
+
+  function selectLatestDeparture(items) {
+    const events = safeStorage.read(HISTORY_KEY, []);
+    const departure = VNYDepartureSelection.latestDeparture(events, Date.now());
+    if (!departure) return;
+    const isInitialDeparture = latestDepartureTime === null;
+    const isNewerDeparture = !isInitialDeparture && departure.time > latestDepartureTime;
+    latestDepartureTime = departure.time;
+    const availableDeparture = VNYDepartureSelection.latestAvailableDeparture(
+      events, items.map((aircraft) => aircraft.hex), Date.now()
+    );
+    if (!availableDeparture) return;
+    if ((isInitialDeparture && selectedHex === null) || isNewerDeparture) {
+      selectAircraft(availableDeparture.hex);
+    }
   }
 
   async function loadAircraftPhoto(ac) {
@@ -574,6 +592,7 @@
       renderBoard(items);
       updateMap(items);
       renderHistory();
+      selectLatestDeparture(items);
       $("#last-update").textContent = new Date(lastSuccessfulFetch).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
       const ageSeconds = Math.max(0, Math.floor((Date.now() - lastSuccessfulFetch) / 1000));
       const delayed = ageSeconds > DELAYED_MS / 1000;
